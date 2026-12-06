@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f3ee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16181c" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Workout Tracker</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%228%22 fill=%22%23c2553b%22/%3E%3Cpath d=%22M7 16h18M10 11v10M22 11v10M7 13v6M25 13v6%22 stroke=%22white%22 stroke-width=%222.5%22 stroke-linecap=%22round%22/%3E%3C/svg%3E">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="Workouts">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="view"></main>
+
+<div id="timer" hidden>
+  <div class="t-bar"><div class="t-fill"></div></div>
+  <div class="t-row">
+    <span class="t-label">Rest</span>
+    <span class="t-time">0:00</span>
+    <button data-act="timer-add" data-v="-15">−15</button>
+    <button data-act="timer-add" data-v="15">+15</button>
+    <button data-act="timer-stop" class="t-skip">Skip</button>
+  </div>
+</div>
+
+<div id="pad" hidden>
+  <div class="pad-head"><span id="padLabel"></span><button data-pad="done" class="pad-done">Done</button></div>
+  <div class="pad-grid">
+    <button data-pad="1">1</button><button data-pad="2">2</button><button data-pad="3">3</button><button data-pad="plus" class="pad-x">+</button>
+    <button data-pad="4">4</button><button data-pad="5">5</button><button data-pad="6">6</button><button data-pad="minus" class="pad-x">−</button>
+    <button data-pad="7">7</button><button data-pad="8">8</button><button data-pad="9">9</button><button data-pad="bw" class="pad-x">BW</button>
+    <button data-pad=".">.</button><button data-pad="0">0</button><button data-pad="back" aria-label="Delete">⌫</button><button data-pad="next" class="pad-next">Next ›</button>
+  </div>
+</div>
+
+<div id="sheet" hidden><div class="sheet-card"></div></div>
+<div id="toast" hidden></div>
+<input type="file" id="importFile" accept=".json,application/json" hidden>
+
+<nav id="tabs">
+  <a href="#/" data-tab="home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Today</span></a>
+  <a href="#/history" data-tab="history"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM9 8h6M9 12h6M9 16h4"/></svg><span>History</span></a>
+  <a href="#/progress" data-tab="progress"><svg viewBox="0 0 24 24"><path d="M4 19h16M6 15l4-4 3 3 5-6"/></svg><span>Progress</span></a>
+  <a href="#/plan" data-tab="plan"><svg viewBox="0 0 24 24"><path d="M6 4h12v16H6zM9 9h6M9 13h6"/><path d="M9 4v2h6V4"/></svg><span>Plan</span></a>
+</nav>
+<script src="app.js"></script>
+</body>
+</html>
