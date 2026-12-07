@@ -31,6 +31,7 @@ function resetSnap() {
   S.sessions.forEach(s => snap[s.id] = snapKey(s));
   snap['#plan'] = JSON.stringify([S.days, S.rules]);
 }
+function forget(...list) { S.deleted ||= {}; const now = Date.now(); list.forEach(s => { S.deleted[s.id] = now; delete snap[s.id]; }); }
 function stamp() {
   const now = Date.now(), seen = new Set();
   S.deleted ||= {};
@@ -43,7 +44,8 @@ function stamp() {
       snap[s.id] = k;
     }
   }
-  for (const id of Object.keys(snap)) if (id !== '#plan' && !seen.has(id)) { S.deleted[id] = now; delete snap[id]; }
+  // Deletions are only recorded by forget(), when you delete a workout yourself, so nothing else can ever wipe one.
+  for (const id of Object.keys(snap)) if (id !== '#plan' && !seen.has(id)) delete snap[id];
   const p = JSON.stringify([S.days, S.rules]);
   if (snap['#plan'] !== p) { S.planAt = now; snap['#plan'] = p; }
 }
@@ -56,6 +58,10 @@ function fmtDate(s, dow = true) {
   const d = pd(s), y = d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : '';
   return (dow ? DOW[d.getDay()] + ' ' : '') + d.getDate() + ' ' + MON[d.getMonth()] + y;
 }
+// Session length: from your first finished set to tapping Finish.
+const fmtDur = ms => { const m = Math.max(1, Math.round(ms / 6e4)); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : ''); };
+const durOf = s => s.start && s.end && s.end > s.start ? fmtDur(s.end - s.start) : '';
+const clock = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 function ago(s) {
   const n = Math.round((pd(todayISO()) - pd(s)) / 864e5);
   return n === 0 ? 'today' : n === 1 ? 'yesterday' : n < 14 ? n + ' days ago' : n < 60 ? Math.round(n / 7) + ' weeks ago' : Math.round(n / 30) + ' months ago';
@@ -176,7 +182,7 @@ function viewHome() {
   return `
   <header class="top hometop"><div><p class="eyebrow">${fmtDate(todayISO())}</p><h1>${hello}</h1></div>${syncChip()}</header>
   ${draft ? `<section class="card hero"><p class="eyebrow">In progress</p><h2>Day ${dayNo(draft.dayId)} · ${esc(dayOf(draft.dayId)?.name || '')}</h2>
-    <p class="muted">${draft.entries.reduce((a, e) => a + e.sets.filter(s => s.done).length, 0)} sets done so far</p>
+    <p class="muted">${draft.entries.reduce((a, e) => a + e.sets.filter(s => s.done).length, 0)} sets done so far${draft.start ? ` · started ${clock(draft.start)}` : ''}</p>
     <a class="btn primary" href="#/log/${draft.id}">Continue workout</a></section>` : `
   <section class="card hero"><p class="eyebrow">Next up</p><h2>Day ${dayNo(nd.id)} · ${esc(nd.name)}</h2>
     <ul class="mini">${nd.exercises.map(e => `<li>${esc(e.name)} <span>${esc(e.target)}</span></li>`).join('')}</ul>
@@ -213,7 +219,7 @@ function sessionRow(s) {
   return `<a class="card srow" href="#/log/${s.id}">
     <div class="sdate"><b>${pd(s.date).getDate()}</b><span>${MON[pd(s.date).getMonth()]}</span></div>
     <div class="sbody"><b>${d ? `Day ${dayNo(d.id)} · ${esc(d.name)}` : 'Workout'}</b>
-      <span>${ents.length} exercises · ${sets} sets</span>
+      <span>${ents.length} exercises · ${sets} sets${durOf(s) ? ' · ' + durOf(s) : ''}</span>
       <small>${esc(ents.map(e => entryName(e, m)).join(', '))}</small>
       ${s.notes ? `<small class="note">${esc(s.notes)}</small>` : ''}</div></a>`;
 }
@@ -245,6 +251,7 @@ function viewLog(id) {
     <div><p class="eyebrow">${d ? 'Day ' + dayNo(d.id) : 'Workout'}${s.draft ? '' : ' · saved'}</p><h1>${d ? esc(d.name) : 'Workout'}</h1></div>
     <button class="icon" data-act="session-menu" aria-label="More">⋯</button>
   </header>
+  ${s.start ? `<p class="timing">${s.draft ? `Started ${clock(s.start)} · <span data-elapsed="${s.start}">${fmtDur(Date.now() - s.start)}</span> so far` : durOf(s) ? `${clock(s.start)} – ${clock(s.end)} · <b>${durOf(s)}</b>` : `Started ${clock(s.start)}`}</p>` : ''}
   <section class="meta">
     <label>Date<input type="date" value="${s.date}" data-sf="date"></label>
     <label>Warm-up<input type="text" value="${esc(s.warmup)}" placeholder="e.g. 8 min" data-sf="warmup"></label>
@@ -428,8 +435,9 @@ function viewPlan() {
     <h3 class="sec">Your data</h3>
     <section class="card data">
       ${syncCard()}
-      <p class="muted small">${G.known ? 'A copy also stays on this device, so the app works without a connection.' : 'Right now everything is saved on this device only.'} You can also download a backup file.</p>
+      <p class="muted small">${G.known ? 'A copy also stays on this device, so the app works without a connection.' : 'Right now everything is saved on this device only.'} ${G.known ? 'Google Drive also keeps a dated copy from each day you use the app.' : ''} You can also download a backup file.</p>
       <div class="row"><button class="btn" data-act="export">Download backup</button><button class="btn" data-act="import">Restore a backup</button></div>
+      ${G.known ? '<button class="btn wide" data-act="drive-backups" style="margin-top:10px">Bring back from a daily Drive backup</button>' : ''}
       <button class="link danger" data-act="reset">Start fresh…</button>
     </section>
     <p class="fine">General fitness tracking, not medical advice.</p>`;
@@ -564,7 +572,9 @@ $('#pad').addEventListener('click', e => { const b = e.target.closest('[data-pad
 function setCell(inp) {
   const s = cur(); if (!s) return;
   const set = s.entries[+inp.dataset.i]?.sets[+inp.dataset.j]; if (!set) return;
-  set[inp.dataset.f] = inp.value.trim(); s.at = s.at || Date.now(); save();
+  set[inp.dataset.f] = inp.value.trim(); s.at = s.at || Date.now();
+  if (inp.dataset.f === 'r' && set.r && !s.start && s.draft) s.start = Date.now();
+  save();
 }
 
 
@@ -615,7 +625,7 @@ const G = {
   // Forgets the pass on this device only. (Revoking it would also sign Soundshelf out, since they share a Google project.)
   signOut() {
     this.token = null; this.expires = 0; this.fileId = null;
-    try { ['wt-gtoken', 'wt-signed-in', 'wt-synced'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
+    try { ['wt-gtoken', 'wt-signed-in', 'wt-synced', 'wt-backup'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
     this.setState('off');
   },
   async req(url, opts = {}) {
@@ -632,26 +642,25 @@ const G = {
     this.busy = true; clearTimeout(this.timer); this.setState('syncing');
     const wasEmpty = !S.days.length && !S.sessions.length;
     try {
+      // If two copies of the file ever got made (two devices signing in at once), read and merge every one of them,
+      // and always write to the oldest, so every device ends up on the same file.
+      let ids = [this.fileId];
       if (!this.fileId) {
-        const q = encodeURIComponent(`name='${this.FILE}'`);
-        const d = await (await this.req(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id)`)).json();
-        this.fileId = d.files?.[0]?.id || null;
+        const fs = await this.list(`name='${this.FILE}'`);
+        ids = fs.map(f => f.id); this.fileId = ids[0] || null;
       }
-      if (this.fileId) {
-        const remote = await (await this.req(`https://www.googleapis.com/drive/v3/files/${this.fileId}?alt=media`)).json();
-        if (mergeRemote(remote)) { resetSnap(); saveLocal(); refreshAfterSync(); }
-      }
+      let changed = false;
+      for (const id of ids.filter(Boolean)) if (mergeRemote(await this.read(id))) changed = true;
+      if (changed) { resetSnap(); saveLocal(); refreshAfterSync(); }
       stamp(); saveLocal();
       const body = JSON.stringify(S);
       if (!this.fileId) {
-        const form = new FormData();
-        form.append('metadata', new Blob([JSON.stringify({ name: this.FILE, parents: ['appDataFolder'] })], { type: 'application/json' }));
-        form.append('file', new Blob([body], { type: 'application/json' }));
-        this.fileId = (await (await this.req('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', body: form })).json()).id;
+        this.fileId = await this.create(this.FILE, body);
       } else {
         await this.req(`https://www.googleapis.com/upload/drive/v3/files/${this.fileId}?uploadType=media`, { method: 'PATCH', body, headers: { 'Content-Type': 'application/json' } });
       }
       try { localStorage.setItem('wt-synced', String(Date.now())); } catch (e) {}
+      await this.backup();
       this.setState('ok');
       if (wasEmpty) rerender();
       if (loud) toast('Synced with Google Drive');
@@ -663,6 +672,31 @@ const G = {
       this.busy = false;
       if (this.again) { this.again = false; this.schedule(1000); }
     }
+  },
+  async list(q, order = 'createdTime') {
+    const d = await (await this.req(`https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${encodeURIComponent(q)}&orderBy=${order}&pageSize=200&fields=files(id,name,createdTime)`)).json();
+    return d.files || [];
+  },
+  async read(id) {
+    try { return await (await this.req(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json(); }
+    catch (e) { if (e.expired) throw e; console.warn('read', id, e); return null; }
+  },
+  async create(name, body) {
+    const form = new FormData();
+    form.append('metadata', new Blob([JSON.stringify({ name, parents: ['appDataFolder'] })], { type: 'application/json' }));
+    form.append('file', new Blob([body], { type: 'application/json' }));
+    return (await (await this.req('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', body: form })).json()).id;
+  },
+  // Once a day, a dated copy (backup-YYYY-MM-DD.json) goes next to the main file and is never changed afterwards,
+  // so any day's workouts can be brought back even if something goes wrong later.
+  async backup() {
+    const day = todayISO();
+    try {
+      if (!S.sessions.length || localStorage.getItem('wt-backup') === day) return;
+      const name = `backup-${day}.json`;
+      if (!(await this.list(`name='${name}'`)).length) await this.create(name, JSON.stringify(S));
+      localStorage.setItem('wt-backup', day);
+    } catch (e) { if (e.expired) throw e; console.warn('backup', e); }
   },
   schedule(ms = 4000) { if (!this.known) return; clearTimeout(this.timer); this.timer = setTimeout(() => this.sync(), ms); },
   setState(st) { this.state = st; if ($('.gatebox')) return render(); $$('.syncchip').forEach(el => el.outerHTML = syncChip()); const c = $('#syncCard'); if (c) c.outerHTML = syncCard(); },
@@ -759,6 +793,7 @@ const actions = {
     const e = s.entries[i], set = e.sets[+b.dataset.j];
     set.done = !set.done;
     if (set.done) {
+      if (!s.start) { s.start = Date.now(); setTimeout(rerender, 0); }
       const row = b.closest('.set'), r = row.querySelector('[data-f=r]'), w = row.querySelector('[data-f=w]');
       if (!set.r && r.placeholder) { set.r = String(parseInt(r.placeholder) || r.placeholder); r.value = set.r; }
       if (!set.w && w.placeholder) { set.w = w.placeholder; w.value = set.w; }
@@ -790,17 +825,18 @@ const actions = {
   'add-ex': (b, i, s) => ask('Add an exercise', { placeholder: 'Type or pick an exercise', options: allExerciseNames(), okLabel: 'Add' }, v => { if (!v) return; s.entries.push(entryFromName(v, s)); save(); rerender(); setTimeout(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }), 50); }),
   finish: (b, i, s) => {
     const sets = s.entries.reduce((a, e) => a + doneSets(e).length, 0);
-    if (!sets) return menu('Nothing logged yet', [{ label: 'Discard this workout', danger: true, run: () => { S.sessions = S.sessions.filter(x => x !== s); save(); go('#/'); } }]);
+    if (!sets) return menu('Nothing logged yet', [{ label: 'Discard this workout', danger: true, run: () => { forget(s); S.sessions = S.sessions.filter(x => x !== s); save(); go('#/'); } }]);
     s.entries.forEach(e => e.sets = e.sets.filter(filled));
-    delete s.draft; s.at = Date.now(); save(); G.schedule(300);
+    delete s.draft; s.at = s.end = Date.now(); save(); G.schedule(300);
     $('#timer').hidden = true; clearInterval(T.iv);
-    go('#/'); toast(`Saved: ${s.entries.filter(e => e.sets.length).length} exercises, ${sets} sets. Nice work!`);
+    const d = durOf(s);
+    go('#/'); toast(`Saved: ${s.entries.filter(e => e.sets.length).length} exercises, ${sets} sets${d ? ' in ' + d : ''}. Nice work!`);
   },
   'done-edit': (b, i, s) => { s.entries.forEach(e => e.sets = e.sets.filter(filled)); save(); history.length > 1 ? history.back() : go('#/history'); },
   'session-menu': (b, i, s) => menu('This workout', [
     ...(s.dayId ? [{ label: 'Reset to the plan for this day', run: () => { s.entries = dayOf(s.dayId).exercises.map(ex => newEntry(ex, s)); save(); rerender(); } }] : []),
     { label: s.draft ? 'Discard this workout' : 'Delete this workout', danger: true, run: () => {
-      const idx = S.sessions.indexOf(s); S.sessions.splice(idx, 1); save(); go(s.draft ? '#/' : '#/history');
+      const idx = S.sessions.indexOf(s); forget(s); S.sessions.splice(idx, 1); save(); go(s.draft ? '#/' : '#/history');
       toast('Workout deleted', () => { S.sessions.splice(idx, 0, s); save(); render(); });
     } },
   ]),
@@ -846,8 +882,9 @@ const actions = {
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   },
   import: () => $('#importFile').click(),
+  'drive-backups': () => driveBackups(),
   reset: () => menu('Start fresh?', [
-    { label: 'Clear my workout history (keep the plan)', danger: true, run: () => { S.sessions = []; save(); go('#/'); toast('History cleared'); } },
+    { label: 'Clear my workout history (keep the plan)', danger: true, run: () => { forget(...S.sessions); S.sessions = []; save(); go('#/'); toast('History cleared'); } },
   ]),
 };
 function importFile(f) {
@@ -855,11 +892,33 @@ function importFile(f) {
   f.text().then(t => {
     const j = JSON.parse(t);
     if (!j || !j.v || !Array.isArray(j.days) || !Array.isArray(j.sessions)) throw new Error('bad');
-    const now = Date.now();
-    j.sessions.forEach(s => s.mod = now); j.planAt = now; j.deleted = {};
-    S = j; resetSnap(); saveLocal(); G.schedule(300); go('#/'); toast(`Restored ${j.sessions.length} workouts`);
+    bringBack(j, true);
   }).catch(() => toast('That file isn’t a workout backup'));
 }
+// Adds a backup's workouts that aren't here (even ones deleted since). Never removes or overwrites a workout you have.
+function bringBack(j, withPlan) {
+  const now = Date.now(), have = new Set(S.sessions.map(s => s.id));
+  S.deleted ||= {};
+  const add = j.sessions.filter(s => !have.has(s.id));
+  add.forEach(s => { s.mod = now; delete S.deleted[s.id]; S.sessions.push(s); snap[s.id] = snapKey(s); });
+  if (j.days.length && (withPlan || !S.days.length)) { S.days = j.days; S.rules = j.rules || ''; }
+  saveLocal(); save(); G.schedule(300); go('#/');
+  toast(add.length ? `Brought back ${add.length} workout${add.length > 1 ? 's' : ''}` : 'Nothing missing: every workout in that backup is already here');
+}
+async function driveBackups() {
+  if (!G.valid()) return toast('Sign in first (or Reconnect) to see your Drive backups');
+  try {
+    const fs = (await G.list(`name contains 'backup-'`, 'name desc')).slice(0, 30);
+    if (!fs.length) return toast('No daily backups yet. The first one is made on your next sync.');
+    menu('Bring back workouts from', fs.map(f => ({ label: fmtDate(f.name.slice(7, 17)), run: async () => {
+      const j = await G.read(f.id);
+      if (!j || !Array.isArray(j.sessions)) return toast('That backup couldn’t be read');
+      bringBack(j, false);
+    } })));
+  } catch (e) { toast(e.expired ? 'Tap Reconnect first' : 'Couldn’t reach Google Drive'); }
+}
+
+setInterval(() => $$('[data-elapsed]').forEach(el => el.textContent = fmtDur(Date.now() - +el.dataset.elapsed)), 30000);
 
 // Keep the screen on while a workout is open.
 let wake;

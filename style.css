@@ -224,3 +224,5 @@ body.gate #tabs { display: none; }
 .gatebox { max-width: 380px; margin: 14vh auto 0; text-align: center; }
 .gateicon { width: 72px; height: 72px; border-radius: 18px; margin-bottom: 14px; }
 .gatebox .muted { margin: 10px 0 18px; }
+.timing { margin: -4px 4px 12px; font-size: 14px; color: var(--ink2); }
+.timing b { color: var(--ink); }
