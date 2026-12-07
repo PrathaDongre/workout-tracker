@@ -29,6 +29,7 @@ function snapKey(s) { const { mod, ...rest } = s; return JSON.stringify(rest); }
 function resetSnap() {
   for (const k in snap) delete snap[k];
   S.sessions.forEach(s => snap[s.id] = snapKey(s));
+  if (S.days.length && !S.planAt) S.planAt = 1; // older data had no plan time; anything beats an empty plan
   snap['#plan'] = JSON.stringify([S.days, S.rules]);
 }
 function forget(...list) { S.deleted ||= {}; const now = Date.now(); list.forEach(s => { S.deleted[s.id] = now; delete snap[s.id]; }); }
@@ -291,7 +292,7 @@ function entryCard(s, e, i, m) {
       ${e.sets.map((x, j) => `<div class="set${x.done ? ' done' : ''}">
         <span class="n">${j + 1}</span>
         <input class="cell" data-i="${i}" data-j="${j}" data-f="w" value="${esc(x.w)}" placeholder="${esc(last ? (doneSets(last.e)[j]?.w ?? '') : '')}" ${touch ? 'inputmode="none"' : ''} autocomplete="off" aria-label="Set ${j + 1} weight">
-        <input class="cell" data-i="${i}" data-j="${j}" data-f="r" value="${esc(x.r)}" placeholder="${esc(lastReps[j] || (t ? (t.lo === t.hi ? t.lo : t.lo + '–' + t.hi) : ''))}" ${touch ? 'inputmode="none"' : 'inputmode="numeric"'} autocomplete="off" aria-label="Set ${j + 1} reps">
+        <input class="cell" data-i="${i}" data-j="${j}" data-f="r" value="${esc(x.r)}" placeholder="${esc(x.rh || lastReps[j] || (t ? (t.lo === t.hi ? t.lo : t.lo + '–' + t.hi) : ''))}" data-ph="${esc(lastReps[j] || (t ? (t.lo === t.hi ? t.lo : t.lo + '–' + t.hi) : ''))}" ${touch ? 'inputmode="none"' : 'inputmode="numeric"'} autocomplete="off" aria-label="Set ${j + 1} reps">
         <button class="tick" data-act="tick" data-i="${i}" data-j="${j}" aria-label="Set done">✓</button>
       </div>`).join('')}
     </div>
@@ -572,7 +573,17 @@ $('#pad').addEventListener('click', e => { const b = e.target.closest('[data-pad
 function setCell(inp) {
   const s = cur(); if (!s) return;
   const set = s.entries[+inp.dataset.i]?.sets[+inp.dataset.j]; if (!set) return;
-  set[inp.dataset.f] = inp.value.trim(); s.at = s.at || Date.now();
+  const f = inp.dataset.f, j = +inp.dataset.j, sets = s.entries[+inp.dataset.i].sets, old = String(set[f] ?? ''), v = inp.value.trim();
+  set[f] = v; s.at = s.at || Date.now();
+  // Sets are usually repeated, so carry this to the sets below that aren't ticked yet. A weight is copied in
+  // (it was blank or the same as this one). Reps become the grey hint, which ticking the set saves, so a set
+  // you skip isn't counted as done.
+  for (let k = j + 1; k < sets.length; k++) {
+    const o = sets[k], c = $(`.cell[data-i="${inp.dataset.i}"][data-j="${k}"][data-f="${f}"]`);
+    if (o.done) continue;
+    if (f === 'w') { if (String(o.w ?? '') === '' || String(o.w) === old) { o.w = v; if (c) c.value = v; } }
+    else if (!String(o.r ?? '').trim()) { if (v) o.rh = v; else delete o.rh; if (c) c.placeholder = v || c.dataset.ph; }
+  }
   if (inp.dataset.f === 'r' && set.r && !s.start && s.draft) s.start = Date.now();
   save();
 }
@@ -718,7 +729,9 @@ function mergeRemote(r) {
   const n = S.sessions.length;
   S.sessions = S.sessions.filter(s => !(S.deleted[s.id] >= (s.mod || 0)));
   if (S.sessions.length !== n) changed = true;
-  if ((r.planAt || 0) > (S.planAt || 0)) { S.days = r.days; S.rules = r.rules; S.planAt = r.planAt; changed = true; }
+  // Take the other device's plan if it's newer, or if this device has no plan at all (so a device that just signed
+  // in can never send an empty plan back over the real one).
+  if (Array.isArray(r.days) && ((r.planAt || 0) > (S.planAt || 0) || (!S.days.length && r.days.length))) { S.days = r.days; S.rules = r.rules; S.planAt = r.planAt; changed = true; }
   return changed;
 }
 // Show what came in, unless you're in the middle of typing.
@@ -826,7 +839,7 @@ const actions = {
   finish: (b, i, s) => {
     const sets = s.entries.reduce((a, e) => a + doneSets(e).length, 0);
     if (!sets) return menu('Nothing logged yet', [{ label: 'Discard this workout', danger: true, run: () => { forget(s); S.sessions = S.sessions.filter(x => x !== s); save(); go('#/'); } }]);
-    s.entries.forEach(e => e.sets = e.sets.filter(filled));
+    s.entries.forEach(e => { e.sets = e.sets.filter(filled); e.sets.forEach(x => delete x.rh); });
     delete s.draft; s.at = s.end = Date.now(); save(); G.schedule(300);
     $('#timer').hidden = true; clearInterval(T.iv);
     const d = durOf(s);
